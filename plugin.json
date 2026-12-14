@@ -1,0 +1,11 @@
+{
+  "name": "deepseek-castor",
+  "displayName": "DeepSeek Castor",
+  "version": "0.1.0",
+  "description": "Orchestrate remote DeepSeek Harness (dsh) coding and GPU experiment tasks over SSH from Google Antigravity.",
+  "suggestedPrompts": [
+    "Check available remote GPU hosts and verify dsh readiness",
+    "Dispatch a feature implementation task to octo6000_internet using dsh in a git worktree",
+    "Resume an existing DeepSeek task with review feedback and verify the remote diff"
+  ]
+}

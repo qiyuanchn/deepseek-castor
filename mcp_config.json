@@ -1,0 +1,41 @@
+{
+  "mcpServers": {
+    "deepseek-castor": {
+      "command": "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3",
+      "args": [
+        "${PLUGIN_ROOT}/mcp/server.py"
+      ],
+      "env": {
+        "PYTHONUNBUFFERED": "1",
+        "DEEPSEEK_CASTOR_STATE_DIR": "${PLUGIN_DATA}"
+      },
+      "timeoutSeconds": -1,
+      "tools": {
+        "deepseek_dispatch": {
+          "eager": true,
+          "background": "always"
+        },
+        "deepseek_resume": {
+          "eager": true,
+          "background": "always"
+        },
+        "deepseek_status": {
+          "eager": true,
+          "background": "off"
+        },
+        "deepseek_cancel": {
+          "eager": true,
+          "background": "off"
+        },
+        "deepseek_cleanup_worktree": {
+          "eager": true,
+          "background": "off"
+        },
+        "deepseek_hosts": {
+          "eager": true,
+          "background": "off"
+        }
+      }
+    }
+  }
+}
