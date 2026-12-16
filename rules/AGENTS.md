@@ -3,7 +3,8 @@
 ## Role & Delegation (Tiered Routing)
 - **Fast Path — Direct SSH / Lightweight Subagent (Default for Existing Code & Simple Launches)**:
   - When the codebase is already in place and the task is only to **launch an existing experiment script, run a known test/eval command, check GPU/process status, or inspect logs** (no non-trivial code editing or multi-step debugging needed), **do NOT invoke `dsh`**.
-  - Execute directly via `run_command` over SSH (`ssh -T <host> "bash -lc '...'"`) or delegate to a lightweight local subagent (`invoke_subagent` with `Model="flash"` / Hydrogen) for quick startup & log verification.
+  - Execute directly via `run_command` over SSH (`ssh -T <host> "bash -lc '...'"`) or delegate to a lightweight local subagent (`invoke_subagent` with `Model="flash"` / Hydrogen) for quick startup & log verification (5–15 seconds).
+  - Note: `deepseek-castor` uses SSH `ControlMaster` connection multiplexing (`ControlMaster=auto`, `ControlPersist=600`) and single-round-trip worktree setup (`git rev-parse` + `worktree add` in one SSH call) to minimize connection overhead.
 - **Heavy Path — Remote `dsh` Delegation (For Coding, Debugging & Complex Loops)**:
   - Delegate **coding, refactoring, multi-file debugging, or autonomous experiment-tuning loops** on remote servers (`dual1_internet`, `dual4_internet`, `octo6000_internet`, or any configured SSH host) to DeepSeek Harness (`dsh`) via `deepseek_dispatch` / `deepseek_resume`.
   - Antigravity acts as the **Architect, Reviewer, and User Liaison**; remote `dsh` workers execute implementation and iterative debugging.
@@ -25,9 +26,11 @@
 - Prefer `deepseek_resume` (same `task_id`) for follow-up fixes, experiment iterations, or related work in the same repo so prior conversation, read files, and tool outputs stay in the cached prefix.
 - Structure every `spec` with **stable project context first** (architecture, conventions, key paths) and **volatile task-specific details last**; avoid timestamps or random IDs at the top of `spec`.
 - **Direct Launch Context**: Provide exact working directories, conda/venv environments, script paths, and launch commands upfront in `spec` so `dsh` does not waste 20+ serial `bash` steps probing the environment.
-- **Launch & 3-Minute Check-in, Then Wait for Completion**: For long-running training or evaluation jobs, use a two-step flow on the same `task_id`:
-  1. `deepseek_dispatch`: Instruct `dsh` to launch the job in the background (`nohup`/`tmux`/detached), verify it runs cleanly for **~3 minutes** (process alive, no errors/tracebacks in logs, GPU/CPU active), and **return immediately** so Antigravity can report launch confirmation to the user.
-  2. `deepseek_resume`: Immediately resume the same `task_id` (preserving DeepSeek prefix cache) to wait for the full job to finish and collect final results/metrics.
+- **Fast Startup Check-in (5–15s Fast Path; Longer `dsh` Observation Only When Needed)**:
+  - For Fast Path launches (direct SSH or lightweight subagent), verify startup in **5–15 seconds** (PID alive, no immediate errors/tracebacks in logs, GPU/CPU active) rather than blocking for 3 minutes.
+  - For `dsh`-managed long-running training or evaluation jobs, use a two-step flow on the same `task_id`:
+    1. `deepseek_dispatch`: Instruct `dsh` to launch the job in the background (`nohup`/`tmux`/detached), verify startup cleanly (**5–15 seconds** for standard launches; reserve longer multi-minute observation on `dsh` only for flaky or complex multi-stage launches — PID alive, no errors/tracebacks in logs, GPU/CPU active), and **return immediately** so Antigravity can report launch confirmation to the user.
+    2. `deepseek_resume`: Immediately resume the same `task_id` (preserving DeepSeek prefix cache) to wait for the full job to finish and collect final results/metrics.
 
 ## Async Hygiene (Zero-Polling Rule)
 - `deepseek_dispatch` and `deepseek_resume` execute with `background: "always"` and wake the orchestrator automatically on completion.

@@ -70,6 +70,12 @@ def build_ssh_cmd(
         "ServerAliveInterval=30",
         "-o",
         "ServerAliveCountMax=3",
+        "-o",
+        "ControlMaster=auto",
+        "-o",
+        "ControlPersist=600",
+        "-o",
+        "ControlPath=~/.ssh/cm-%C",
     ]
     if disable_stdin:
         cmd.append("-n")

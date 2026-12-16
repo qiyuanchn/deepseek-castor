@@ -15,7 +15,7 @@ Before calling `deepseek_dispatch`, decide whether `dsh` is actually needed:
   - Code already exists and only needs a **simple experiment launch** (e.g., `tmux`/`nohup` start of a known training/eval script)
   - Running a single known command, checking GPU availability (`nvidia-smi`), checking process liveness, or tailing logs
   - No multi-file editing or autonomous debugging is required
-  - *Why*: `dsh` adds SSH + `bash -lc` + DeepSeek LLM cold-start + serial tool turns + post-run `git` inspection overhead, whereas direct SSH or a `flash` (Hydrogen) subagent launches in seconds and verifies startup in 5–15s.
+  - *Why*: `dsh` adds SSH + `bash -lc` + DeepSeek LLM cold-start + serial tool turns + post-run `git` inspection overhead, whereas direct SSH or a `flash` (Hydrogen) subagent launches in seconds and verifies startup in 5–15s. Note that `deepseek-castor` also uses SSH `ControlMaster` connection multiplexing (`ControlMaster=auto`, `ControlPersist=600`, `ControlPath=~/.ssh/cm-%C`) to reuse connections across calls.
 - **Use `dsh` (`deepseek_dispatch` / `deepseek_resume`)** when:
   - Writing, refactoring, or debugging code remotely
   - Running complex multi-step experiments that require reading code, adapting configs, fixing runtime errors, and iterating autonomously.
@@ -47,7 +47,7 @@ Before dispatching to an unfamiliar or GPU-heavy host:
   - Dispatching **parallel** tasks to the same repository on the same host
   - Working on experimental/risky changes where the main working tree must stay clean
 - For single sequential tasks, keep `use_worktree=False` so `cwd` stays unchanged and preserves DeepSeek prefix cache hits.
-- When `use_worktree=True`, `deepseek-castor` creates `<git_root>/.deepseek-worktrees/<task_id>` on branch `dsh/<task_id>` and automatically passes `--add-dir <git_root>/.git` to `dsh`.
+- When `use_worktree=True`, `deepseek-castor` creates `<git_root>/.deepseek-worktrees/<task_id>` on branch `dsh/<task_id>` in a single SSH round-trip (`git rev-parse --show-toplevel` + `git worktree add`) and automatically passes `--add-dir <git_root>/.git` to `dsh`.
 - After you verify and merge/cherry-pick/discard the changes, call `deepseek_cleanup_worktree(task_id=..., delete_branch=...)`.
 
 ## 4. Structured 6-Section `spec` Template
@@ -110,11 +110,12 @@ DeepSeek API uses automatic prefix caching:
 - **Prefer `deepseek_resume` over a new `deepseek_dispatch`** for follow-up fixes, experiment iterations, or related tasks in the same repo so prior conversation history, read files, and tool outputs remain in the cached prefix.
 - **Stable prefix first, volatile details last**: Put stable repository context, architecture, and key file paths near the top of `spec` (sections 1–2) and task-specific diffs/parameters later; avoid timestamps or random IDs at the top of `spec`.
 
-## 8. Fast Startup & 3-Minute Launch Verification
+## 8. Fast Startup & Launch Verification
 
 - **Provide exact launch context in `spec`**: Include exact `workdir`, conda/venv activation, script paths, and launch commands upfront so `dsh` does not spend 20–70 serial `bash` steps probing the server.
-- **Two-step launch & wait for long-running jobs**:
-  1. **Launch & 3-minute check-in (`deepseek_dispatch`)**: Instruct `dsh` to start the job detached (`nohup`/`tmux`), confirm it runs cleanly for **~3 minutes** (process alive, no errors in logs, GPU/CPU active), and **return immediately** so Antigravity can confirm launch success to the user.
+- **Fast Path (5–15s startup check)**: For Fast Path launches via direct SSH or a lightweight `flash` subagent, verify startup in **5–15 seconds** (PID alive, no immediate errors/tracebacks in logs, GPU/CPU active) rather than blocking for 3 minutes.
+- **Two-step launch & wait for `dsh`-managed long-running jobs**:
+  1. **Launch & check-in (`deepseek_dispatch`)**: Instruct `dsh` to start the job detached (`nohup`/`tmux`), confirm clean startup (**5–15 seconds** for standard launches; reserve longer multi-minute observation on `dsh` only for flaky or complex multi-stage launches — PID alive, no errors/tracebacks in logs, GPU/CPU active), and **return immediately** so Antigravity can confirm launch success to the user.
   2. **Wait for full completion (`deepseek_resume`)**: Immediately resume the same `task_id` (preserving prefix cache) so `dsh` waits for the full job to complete and reports final metrics/outputs.
 
 ## 9. Multi-Server Capability Routing, Parallel Dispatch & Dynamic Load Balancing

@@ -171,6 +171,9 @@ class TestSshUtils(unittest.TestCase):
         self.assertEqual(ssh_cmd[0], "ssh")
         self.assertIn("-T", ssh_cmd)
         self.assertIn("BatchMode=yes", ssh_cmd)
+        self.assertIn("ControlMaster=auto", ssh_cmd)
+        self.assertIn("ControlPersist=600", ssh_cmd)
+        self.assertIn("ControlPath=~/.ssh/cm-%C", ssh_cmd)
         self.assertNotIn("-n", ssh_cmd)
         self.assertEqual(ssh_cmd[-2], "octo6000_internet")
         self.assertTrue(ssh_cmd[-1].startswith("bash -lc "))
@@ -362,12 +365,16 @@ class TestMcpServerAndRunner(unittest.TestCase):
 
                 def fake_run_remote(host: str, inner_cmd: str, **kwargs):
                     remote_calls.append([host, inner_cmd])
-                    if "git rev-parse --show-toplevel" in inner_cmd:
+                    if (
+                        "git rev-parse --show-toplevel" in inner_cmd
+                        and "worktree add" in inner_cmd
+                    ):
                         return subprocess.CompletedProcess(
-                            ["ssh"], 0, stdout="__DSH_GIT_ROOT__=/home/zqy/repo\n", stderr=""
+                            ["ssh"],
+                            0,
+                            stdout="Preparing worktree\n__DSH_GIT_ROOT__=/home/zqy/repo\n",
+                            stderr="",
                         )
-                    if "git -C /home/zqy/repo worktree add" in inner_cmd:
-                        return subprocess.CompletedProcess(["ssh"], 0, stdout="Preparing worktree\n", stderr="")
                     if "__DSH_GIT_STATUS__" in inner_cmd:
                         return subprocess.CompletedProcess(
                             ["ssh"],
@@ -417,6 +424,13 @@ class TestMcpServerAndRunner(unittest.TestCase):
                         task_id="task-wt-1",
                         use_worktree=True,
                     )
+                    worktree_prep_calls = [
+                        c
+                        for c in remote_calls
+                        if "git rev-parse --show-toplevel" in c[1]
+                        or "worktree add" in c[1]
+                    ]
+                    self.assertEqual(len(worktree_prep_calls), 1)
                     self.assertEqual(res1["status"], "completed")
                     self.assertEqual(res1["round"], 1)
                     self.assertEqual(res1["session_id"], "session-r1")

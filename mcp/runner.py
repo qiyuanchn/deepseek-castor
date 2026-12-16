@@ -58,48 +58,36 @@ def _is_active(task_id: str) -> bool:
         return task_id in _ACTIVE_PROCS
 
 
-def _resolve_git_root(host: str, workdir: str) -> str:
-    """Resolve remote git repository top-level directory."""
+def _prepare_remote_worktree(
+    host: str,
+    workdir: str,
+    task_id: str,
+) -> tuple[str, str, str]:
+    """Resolve git root and create a managed remote git worktree in one SSH round-trip."""
+    branch_name = f"dsh/{task_id}"
     cmd = (
         f"cd {quote_remote_path(workdir)} && "
         "ROOT=$(git rev-parse --show-toplevel) && "
-        f'echo "{_GIT_ROOT_PREFIX}$ROOT"'
-    )
-    proc = run_remote_command(host, cmd, timeout=20, connect_timeout=10)
-    if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout).strip() or f"exit code {proc.returncode}"
-        raise RuntimeError(
-            f"Failed to resolve git root for worktree in '{workdir}' on '{host}': {err}"
-        )
-    for line in proc.stdout.splitlines():
-        if line.startswith(_GIT_ROOT_PREFIX):
-            root = line[len(_GIT_ROOT_PREFIX) :].strip()
-            if root:
-                return root
-    raise RuntimeError(
-        f"Remote git rev-parse did not return a repository root for '{workdir}' on '{host}'"
-    )
-
-
-def _create_remote_worktree(
-    host: str,
-    git_root: str,
-    worktree_path: str,
-    branch_name: str,
-) -> None:
-    """Create a managed remote git worktree for a task."""
-    wt_parent = f"{git_root}/.deepseek-worktrees"
-    cmd = (
-        f"mkdir -p {shlex.quote(wt_parent)} && "
-        f"git -C {shlex.quote(git_root)} worktree add -b "
-        f"{shlex.quote(branch_name)} {shlex.quote(worktree_path)}"
+        f'WT="$ROOT/.deepseek-worktrees/{task_id}" && '
+        'mkdir -p "$ROOT/.deepseek-worktrees" && '
+        f'git -C "$ROOT" worktree add -b {shlex.quote(branch_name)} "$WT" && '
+        f'printf \'%s%s\\n\' "{_GIT_ROOT_PREFIX}" "$ROOT"'
     )
     proc = run_remote_command(host, cmd, timeout=30, connect_timeout=10)
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout).strip() or f"exit code {proc.returncode}"
         raise RuntimeError(
-            f"Failed to create remote worktree '{worktree_path}' on branch '{branch_name}': {err}"
+            f"Failed to prepare remote worktree for task '{task_id}' in '{workdir}' on '{host}': {err}"
         )
+    for line in proc.stdout.splitlines():
+        if line.startswith(_GIT_ROOT_PREFIX):
+            git_root = line[len(_GIT_ROOT_PREFIX) :].strip()
+            if git_root:
+                worktree_path = f"{git_root}/.deepseek-worktrees/{task_id}"
+                return git_root, worktree_path, branch_name
+    raise RuntimeError(
+        f"Remote git worktree preparation did not return a repository root for '{workdir}' on '{host}'"
+    )
 
 
 def _terminate_proc(proc: subprocess.Popen[str]) -> None:
@@ -374,10 +362,9 @@ def deepseek_dispatch(
     effective_workdir = workdir
 
     if use_worktree:
-        git_root = _resolve_git_root(host, workdir)
-        worktree_path = f"{git_root}/.deepseek-worktrees/{resolved_task_id}"
-        worktree_branch = f"dsh/{resolved_task_id}"
-        _create_remote_worktree(host, git_root, worktree_path, worktree_branch)
+        git_root, worktree_path, worktree_branch = _prepare_remote_worktree(
+            host, workdir, resolved_task_id
+        )
         effective_workdir = worktree_path
         git_dir = f"{git_root}/.git"
         if git_dir not in resolved_add_dirs:
