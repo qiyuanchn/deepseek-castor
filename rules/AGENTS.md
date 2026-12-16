@@ -1,10 +1,14 @@
 # DeepSeek Castor Collaboration Rules
 
-## Role & Delegation
-- **Default Remote Delegation**: Unless the user explicitly specifies otherwise, **all** coding, debugging, refactoring, or GPU/compute experiment work assigned to the remote servers (`dual1_internet`, `dual4_internet`, `octo6000_internet`, or any configured SSH host) MUST be delegated to each corresponding server's DeepSeek Harness (`dsh`) via `deepseek_dispatch` / `deepseek_resume` — never executed directly by Antigravity over raw SSH.
-- Antigravity acts as the **Architect, Reviewer, and User Liaison**; remote DeepSeek Harness (`dsh`) workers execute implementation, refactoring, and GPU/compute experiments over SSH.
-- Before dispatching remote work, verify target host readiness with `deepseek_hosts` (`probe=True` when checking `dsh`, `DEEPSEEK_API_KEY` availability, or GPU capacity).
-- Use structured, self-contained 6-section specs (Objective, Context & Target Paths, Requirements & Constraints, Implementation Approach, Verification & Acceptance Criteria, Expected Output).
+## Role & Delegation (Tiered Routing)
+- **Fast Path — Direct SSH / Lightweight Subagent (Default for Existing Code & Simple Launches)**:
+  - When the codebase is already in place and the task is only to **launch an existing experiment script, run a known test/eval command, check GPU/process status, or inspect logs** (no non-trivial code editing or multi-step debugging needed), **do NOT invoke `dsh`**.
+  - Execute directly via `run_command` over SSH (`ssh -T <host> "bash -lc '...'"`) or delegate to a lightweight local subagent (`invoke_subagent` with `Model="flash"` / Hydrogen) for quick startup & log verification.
+- **Heavy Path — Remote `dsh` Delegation (For Coding, Debugging & Complex Loops)**:
+  - Delegate **coding, refactoring, multi-file debugging, or autonomous experiment-tuning loops** on remote servers (`dual1_internet`, `dual4_internet`, `octo6000_internet`, or any configured SSH host) to DeepSeek Harness (`dsh`) via `deepseek_dispatch` / `deepseek_resume`.
+  - Antigravity acts as the **Architect, Reviewer, and User Liaison**; remote `dsh` workers execute implementation and iterative debugging.
+  - Only run `deepseek_hosts(probe=True)` when target host readiness/GPU availability is unknown (skip probing every host in `~/.ssh/config` when the target host is already known).
+  - Use structured, self-contained 6-section specs (Objective, Context & Target Paths, Requirements & Constraints, Implementation Approach, Verification & Acceptance Criteria, Expected Output).
 
 ## Worktree & Parallelism Discipline
 - **Parallel Multi-Agent Dispatch**: Never bundle multiple independent or parallelizable tasks on the same server into a single `dsh` conversation (which forces serial execution). Split independent tasks into **multiple concurrent `deepseek_dispatch` calls** (one `dsh` agent per independent task, running in parallel).
